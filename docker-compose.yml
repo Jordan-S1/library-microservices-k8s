@@ -1,0 +1,85 @@
+version: '3.9'
+
+services:
+  mysql:
+    image: mysql:8.4.0
+    container_name: library-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_ROOT_HOST: '%'
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - library-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+      interval: 10s
+
+  rabbitmq:
+    image: rabbitmq:4.2.1-management
+    container_name: library-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - library-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      timeout: 20s
+      retries: 10
+      interval: 10s
+
+  book-catalogue-service:
+    build:
+      context: ./book_catalogue_service
+      dockerfile: Dockerfile
+    container_name: book-catalogue-service
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/book_catalogue_db
+      SPRING_RABBITMQ_HOST: rabbitmq
+    ports:
+      - "8081:8081"
+    networks:
+      - library-network
+
+  reservation-service:
+    build:
+      context: ./reservation_service
+      dockerfile: Dockerfile
+    container_name: reservation-service
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      book-catalogue-service:
+        condition: service_started
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/reservation_db
+      SPRING_RABBITMQ_HOST: rabbitmq
+    ports:
+      - "8082:8082"
+    networks:
+      - library-network
+
+volumes:
+  mysql-data:
+  rabbitmq-data:
+
+networks:
+  library-network:
+    driver: bridge
